@@ -19,6 +19,7 @@ from core.evaluation import (
     prepare_ground_truth,
 )
 from core.pipeline import make_overlay
+from components.context_panel import render_supporting_context
 
 
 CONDITIONS = [
@@ -63,6 +64,35 @@ def _method_rows_for_display(rows: list[dict]) -> list[dict]:
         }
         for row in rows
     ]
+
+
+def _show_primary_classification(result: dict) -> None:
+    classification = result.get("classification")
+    if not isinstance(classification, dict):
+        st.warning("The cloud type and opacity map is unavailable. Run processing again.")
+        return
+
+    breakdown = classification["breakdown"]
+    st.markdown("## Primary result · Cloud type and opacity map")
+    st.caption(
+        "Image-only classification: blue = clear sky, amber = thin/translucent, "
+        "light gray = thick/opaque, and dark = excluded from the valid-sky mask."
+    )
+    columns = st.columns(4)
+    columns[0].metric("Cloud cover", f'{breakdown["cloud_cover_percent"]:.2f}%')
+    columns[1].metric("Clear sky", f'{breakdown["clear_percent"]:.2f}%')
+    columns[2].metric("Thin / translucent", f'{breakdown["thin_percent"]:.2f}%')
+    columns[3].metric("Thick / opaque", f'{breakdown["thick_percent"]:.2f}%')
+
+    image_columns = st.columns(3)
+    with image_columns[0]:
+        st.image(result["source"], caption="Input image · selected ROI", use_container_width=True)
+    with image_columns[1]:
+        st.image(classification["color_map"], caption="Classification map", use_container_width=True)
+    with image_columns[2]:
+        st.image(classification["overlay"], caption="Classification overlay", use_container_width=True)
+
+    render_supporting_context(result.get("supporting_context"))
 
 
 def _show_cloud_characteristics(summary: dict) -> None:
@@ -381,7 +411,7 @@ def _show_evaluation(
         st.download_button(
             "Download evaluation log (CSV)",
             data=_csv_bytes(st.session_state.evaluation_log),
-            file_name="cloud_dataset_evaluation.csv",
+            file_name="cloud_image_evaluation_log.csv",
             mime="text/csv",
         )
 
@@ -410,6 +440,7 @@ def render_analysis():
     if valid_mask.ndim != 2:
         st.error("The processed result does not contain a valid ROI mask. Run processing again.")
         return
+    _show_primary_classification(result)
     methods = result.get("methods", {})
     method_rows = compare_method_coverage(methods, valid_mask)
     available_methods = [row["method"] for row in method_rows]
@@ -449,7 +480,11 @@ def render_analysis():
         st.error(str(exc))
         return
 
-    st.markdown("## Analysis Overview")
+    st.markdown("## Secondary binary-method analysis")
+    st.caption(
+        "The three-class opacity map above is the primary result. The following coverage "
+        "figures summarize the selected legacy binary comparison mask only."
+    )
     coverage_columns = st.columns(5)
     coverage_columns[0].metric("Cloud Coverage", f'{selected_coverage["cloud_coverage"]:.2f}%')
     coverage_columns[1].metric("Sky Coverage", f'{selected_coverage["sky_coverage"]:.2f}%')

@@ -4,6 +4,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 import hashlib
 
+from core.context import normalize_supporting_context
+
 def _draw_roi_preview(image_rgb, roi):
     preview = Image.fromarray(image_rgb.copy())
     draw = ImageDraw.Draw(preview)
@@ -12,7 +14,7 @@ def _draw_roi_preview(image_rgb, roi):
     return preview
 
 def render_image_input():
-    st.markdown('<div class="eyebrow">STEP 01 / ACQUISITION</div><h1>Image input</h1><p>Upload a sky photograph, then define the precise rectangular and optional polygon region. Only valid pixels inside this area contribute to coverage and evaluation.</p>', unsafe_allow_html=True)
+    st.markdown('<div class="eyebrow">STEP 01 / ACQUISITION</div><h1>One sky image</h1><p>Upload a single JPG, JPEG, or PNG sky photograph and choose the valid sky region. The opacity map is computed from that image alone. Solar and clear-sky values below are optional metadata.</p>', unsafe_allow_html=True)
     uploaded = st.file_uploader("Drop a sky image here", type=["jpg", "jpeg", "png"])
     if uploaded:
         try:
@@ -84,6 +86,55 @@ def render_image_input():
             st.caption("Use this to exclude buildings, trees, or other non-sky material. A polygon is an approximation and must be checked visually.")
     else:
         st.error("Invalid region: right must be greater than left, and bottom must be greater than top.")
+
+    st.markdown("### Supporting solar and clear-sky context")
+    st.caption(
+        "Optional. These values are stored beside the map for the observation. "
+        "They are not features, do not change class labels, and are not used to estimate panel conversion efficiency."
+    )
+    context_fields = (
+        ("clear_sky_ghi", "Clear-sky GHI (W/m²)"),
+        ("clear_sky_dni", "Clear-sky DNI (W/m²)"),
+        ("clear_sky_dhi", "Clear-sky DHI (W/m²)"),
+        ("solar_zenith", "Solar zenith (deg)"),
+        ("solar_azimuth", "Solar azimuth (deg)"),
+        ("solar_elevation", "Solar elevation (deg)"),
+    )
+    stored = st.session_state.get("supporting_context") or {}
+    draft = {}
+    field_columns = st.columns(3)
+    parse_error = None
+    for index, (key, label) in enumerate(context_fields):
+        widget_key = f"context_{key}"
+        if widget_key not in st.session_state:
+            existing = stored.get(key)
+            st.session_state[widget_key] = "" if existing is None else str(existing)
+        with field_columns[index % 3]:
+            entered = st.text_input(label, key=widget_key)
+        if entered.strip():
+            try:
+                draft[key] = float(entered)
+            except ValueError:
+                parse_error = f"{label} must be a number."
+        else:
+            draft[key] = None
+    if "context_observation_timestamp" not in st.session_state:
+        existing_time = stored.get("observation_timestamp")
+        st.session_state["context_observation_timestamp"] = "" if existing_time is None else str(existing_time)
+    timestamp = st.text_input(
+        "Observation timestamp",
+        key="context_observation_timestamp",
+        placeholder="2026-11-29T12:00:00",
+    ).strip()
+    draft["observation_timestamp"] = timestamp or None
+    if parse_error:
+        st.error(parse_error)
+    else:
+        st.session_state.supporting_context = draft
+        try:
+            normalize_supporting_context(draft)
+        except ValueError as exc:
+            st.error(str(exc))
 
     if st.button("Continue to processing →", type="primary", disabled=not valid):
         st.session_state.processed = None

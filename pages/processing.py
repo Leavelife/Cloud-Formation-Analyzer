@@ -1,4 +1,5 @@
 import streamlit as st
+from core.context import normalize_supporting_context
 from core.pipeline import process_image
 
 PARAM_DEFAULTS = {
@@ -28,7 +29,12 @@ PARAM_DEFAULTS = {
 
 
 def render_processing():
-    st.markdown('<div class="eyebrow">STEP 02 / PROCESSING WORKSPACE</div><h1>Configure segmentation</h1><p>Compare classical color, texture, superpixel, and regional methods on the same ROI, then choose the result used for analysis.</p>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="eyebrow">STEP 02 / OPACITY MAP</div><h1>Build the classification map</h1>'
+        '<p>One ROI is prepared with contrast, spatial filtering, and a 2D DFT low-pass, then segmented into '
+        'clear sky, thin/translucent cloud, and thick/opaque cloud. Comparison methods stay available as secondary checks.</p>',
+        unsafe_allow_html=True,
+    )
     if st.session_state.image_rgb is None:
         st.warning("Upload an image first.")
         if st.button("Go to Image Input"):
@@ -39,19 +45,28 @@ def render_processing():
         st.markdown('<div class="panel"><div class="panel-title">Source image</div><div class="small-muted">Current uploaded frame</div></div>', unsafe_allow_html=True)
         st.image(st.session_state.image_rgb, use_container_width=True)
     with right:
-        mode = st.radio("Processing mode", ["Automatic baseline", "Manual experiment"], horizontal=True)
+        mode = st.radio(
+            "Processing mode",
+            ["Image-only opacity map", "Tune secondary comparisons"],
+            horizontal=True,
+        )
+        st.caption(
+            "The primary three-class map always uses the image and valid-sky mask. "
+            "Controls below only affect secondary binary comparison methods."
+        )
         p = {**PARAM_DEFAULTS, **st.session_state.params}
-        if mode == "Manual experiment":
+        if mode == "Tune secondary comparisons":
             method_names = [
                 "HSV", "LAB", "Otsu", "ARGD", "NSV", "HYTA", "Superpixel",
                 "Texture + SLIC", "Structure-aware", "Thin-cloud enhancement",
                 "Dark-cloud enhancement", "Adaptive fusion", "Hybrid",
             ]
             p["method"] = st.selectbox(
-                "Method used for final analysis",
+                "Secondary binary method for dashboard",
                 method_names,
                 index=method_names.index(p.get("method", "Adaptive fusion"))
                 if p.get("method", "Adaptive fusion") in method_names else 11,
+                help="This selection does not change the cloud type and opacity classification map.",
             )
             st.markdown("**HSV baseline**")
             p["h_min"],p["h_max"] = st.slider("Hue",0,180,(int(p["h_min"]),int(p["h_max"])), help="OpenCV hue uses 0–180.")
@@ -129,7 +144,11 @@ def render_processing():
             p["dilation"] = st.number_input("Dilation iterations", 0, 5, int(p["dilation"]), help="Expands selected regions and closes small gaps.")
         else:
             p = {**p, "method":"Adaptive fusion","h_min":0,"h_max":180,"s_min":0,"s_max":85,"v_min":150,"v_max":255,"blur":1,"morph":"None","kernel":3,"erosion":0,"dilation":0}
-            st.info("Automatic processing compares the baseline with thin- and dark-cloud enhancements, then selects adaptive fusion. It remains an experiment, not a universal classifier.")
+            st.info(
+                "Automatic mode builds the cloud type and opacity map from this image, "
+                "and keeps adaptive fusion as the secondary binary mask. "
+                "Solar context is not part of either decision."
+            )
         roi = st.session_state.roi or (0, 0, st.session_state.image_rgb.shape[1], st.session_state.image_rgb.shape[0])
         roi_width, roi_height = roi[2] - roi[0], roi[3] - roi[1]
         st.markdown("**Optional user-marked sunlight-interference region**")
@@ -138,6 +157,7 @@ def render_processing():
         sun_y = st.slider("Sunlight region Y boundaries",0,roi_height,(0,0),key="sun_region_y")
         sunlight_region = (sun_x[0],sun_y[0],sun_x[1],sun_y[1]) if sun_x[1] > sun_x[0] and sun_y[1] > sun_y[0] else None
         st.session_state.params = p
+        current_context = normalize_supporting_context(st.session_state.get("supporting_context"))
         previous_result = st.session_state.processed
         active_sunlight_region = (
             sunlight_region
@@ -148,9 +168,10 @@ def render_processing():
             previous_result.get("params") != p
             or previous_result.get("sunlight_region") != active_sunlight_region
             or previous_result.get("polygon_text") != st.session_state.get("polygon_points_text", "")
+            or previous_result.get("supporting_context") != current_context
         ):
             st.session_state.processed = None
-        if st.button("Run processing", type="primary", use_container_width=True):
+        if st.button("Run opacity map", type="primary", use_container_width=True):
             try:
                 polygon_points = None
                 polygon_text = st.session_state.get("polygon_points_text", "")
@@ -165,9 +186,10 @@ def render_processing():
                     sky_roi=st.session_state.roi,
                     polygon_points=polygon_points,
                     sunlight_region=sunlight_region,
+                    supporting_context=st.session_state.get("supporting_context"),
                 )
                 st.session_state.processed["polygon_text"] = polygon_text
-                st.success("Processing completed.")
+                st.success("Opacity map completed for this image.")
             except Exception as e:
                 st.error(f"Processing failed: {e}")
         if st.button("Reset parameters", use_container_width=True):
@@ -176,7 +198,21 @@ def render_processing():
             st.rerun()
     if st.session_state.processed:
         st.divider()
-        st.markdown("### Quick result")
-        st.image(st.session_state.processed["overlay"], caption="Candidate cloud regions highlighted", use_container_width=True)
-        if st.button("Inspect segmentation →"):
+        classification = st.session_state.processed.get("classification")
+        st.markdown("### Cloud type and opacity map")
+        if isinstance(classification, dict):
+            breakdown = classification["breakdown"]
+            metric_cols = st.columns(4)
+            metric_cols[0].metric("Cloud cover", f'{breakdown["cloud_cover_percent"]:.1f}%')
+            metric_cols[1].metric("Clear sky", f'{breakdown["clear_percent"]:.1f}%')
+            metric_cols[2].metric("Thin / translucent", f'{breakdown["thin_percent"]:.1f}%')
+            metric_cols[3].metric("Thick / opaque", f'{breakdown["thick_percent"]:.1f}%')
+            st.image(
+                classification["overlay"],
+                caption="Blue clear · amber thin/translucent · light thick/opaque",
+                use_container_width=True,
+            )
+        else:
+            st.image(st.session_state.processed["overlay"], caption="Candidate cloud regions highlighted", use_container_width=True)
+        if st.button("Inspect classification map →"):
             st.session_state.active_page = "Segmentation"; st.rerun()

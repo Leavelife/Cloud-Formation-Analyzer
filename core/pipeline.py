@@ -7,7 +7,9 @@ import cv2
 import numpy as np
 from time import perf_counter
 
+from core.context import normalize_supporting_context
 from core.morphology import apply_morphology
+from core.opacity import classify_cloud_opacity
 from core.roi import build_valid_sky_mask, validate_roi
 from core.features.argd import extract_argd
 from core.features.nsv import extract_nsv
@@ -57,12 +59,17 @@ def process_image(
     sky_roi: tuple[int, int, int, int] | list[int] | None = None,
     polygon_points: list[tuple[int, int]] | None = None,
     sunlight_region: tuple[int, int, int, int] | None = None,
+    supporting_context: dict | None = None,
 ) -> dict:
     """
     Process the selected sky region and return all comparable masks.
 
     Coverage is computed against the valid-sky mask only. Polygon points, when
     supplied, are full-image coordinates and are intersected with the ROI.
+
+    The primary product is a three-class cloud type and opacity map built only
+    from this image. ``supporting_context`` is stored beside that map and is not
+    read by the classifier.
     """
     if image_rgb.ndim != 3 or image_rgb.shape[2] != 3:
         raise ValueError("Expected an RGB image with shape (height, width, 3).")
@@ -382,6 +389,13 @@ def process_image(
     cleaned = selected["refined"]
     cleaned[~valid_mask] = 0
 
+    classification = classify_cloud_opacity(
+        working,
+        valid_mask,
+        lpf_ratio=float(params.get("opacity_lpf_ratio", 0.28)),
+    )
+    context = normalize_supporting_context(supporting_context)
+
     valid_pixels = int(np.count_nonzero(valid_mask))
     cloud_pixels = int(np.count_nonzero(cleaned > 0))
     if valid_pixels == 0:
@@ -417,6 +431,8 @@ def process_image(
         "sky_pixels": valid_pixels,
         "coverage": coverage,
         "clear": max(0.0, 100.0 - coverage),
+        "classification": classification,
+        "supporting_context": context,
         "roi": roi,
         "sunlight_region": active_sunlight_region,
         "params": dict(params),

@@ -1,6 +1,10 @@
 import cv2
 import numpy as np
 import streamlit as st
+from PIL import Image
+import io
+
+from components.context_panel import render_supporting_context
 
 
 def _feature_preview(feature: np.ndarray) -> np.ndarray:
@@ -16,24 +20,113 @@ def _feature_preview(feature: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(cv2.applyColorMap(normalized, cv2.COLORMAP_TURBO), cv2.COLOR_BGR2RGB)
 
 
+def _png_bytes(image: np.ndarray) -> bytes:
+    buffer = io.BytesIO()
+    Image.fromarray(image).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _show_opacity_map(result: dict) -> None:
+    classification = result.get("classification")
+    if not isinstance(classification, dict):
+        st.info("Run processing again to build the cloud type and opacity map.")
+        return
+    breakdown = classification["breakdown"]
+    st.markdown("## Cloud type and opacity classification map")
+    st.caption(
+        "Primary result for this single image. Blue is clear sky, amber is thin/translucent cloud, "
+        "light gray is thick/opaque cloud, and dark pixels are excluded from analysis. "
+        "Counts use valid sky pixels only."
+    )
+    metrics = st.columns(4)
+    metrics[0].metric("Cloud cover", f'{breakdown["cloud_cover_percent"]:.2f}%')
+    metrics[1].metric("Clear sky", f'{breakdown["clear_percent"]:.2f}%')
+    metrics[2].metric("Thin / translucent", f'{breakdown["thin_percent"]:.2f}%')
+    metrics[3].metric("Thick / opaque", f'{breakdown["thick_percent"]:.2f}%')
+    st.caption(
+        f'Opaque share of detected cloud: {breakdown["opaque_share_of_cloud_percent"]:.2f}%. '
+        f'{breakdown["clear_pixels"]:,} clear · {breakdown["thin_pixels"]:,} thin · '
+        f'{breakdown["thick_pixels"]:,} thick of {breakdown["valid_pixels"]:,} valid pixels.'
+    )
+    columns = st.columns(3)
+    with columns[0]:
+        st.image(result["source"], caption="Input ROI", use_container_width=True)
+    with columns[1]:
+        st.image(classification["color_map"], caption="Classification map", use_container_width=True)
+    with columns[2]:
+        st.image(classification["overlay"], caption="Map overlay", use_container_width=True)
+    download_cols = st.columns(2)
+    with download_cols[0]:
+        st.download_button(
+            "Download classification map (PNG)",
+            data=_png_bytes(classification["color_map"]),
+            file_name="cloud_type_opacity_map.png",
+            mime="image/png",
+        )
+    with download_cols[1]:
+        st.download_button(
+            "Download overlay (PNG)",
+            data=_png_bytes(classification["overlay"]),
+            file_name="cloud_type_opacity_overlay.png",
+            mime="image/png",
+        )
+    render_supporting_context(result.get("supporting_context"))
+    diagnostics = classification.get("diagnostics", {})
+    with st.expander("How this map uses Chapters 1–4 and 9–10"):
+        for stage in diagnostics.get("chapters", []):
+            st.markdown(f'**Chapters {stage["chapter"]} · {stage["stage"]}**')
+            st.write(stage["detail"])
+        st.caption(
+            f"Reference mode: {diagnostics.get('clear_sky_reference', 'n/a')} · "
+            f"uniform scene: {diagnostics.get('uniform_scene')} · "
+            f"cloud threshold: {diagnostics.get('threshold_cloud')} · "
+            f"thick threshold: {diagnostics.get('threshold_thick')}."
+        )
+        stages = classification.get("stages", {})
+        stage_cols = st.columns(3)
+        previews = (
+            ("contrast_stretched", "Contrast-stretched luminance"),
+            ("frequency_lowpass", "DFT Gaussian low-pass"),
+            ("cloud_evidence", "Cloud evidence before labeling"),
+        )
+        for column, (key, caption) in zip(stage_cols, previews):
+            if key in stages:
+                with column:
+                    st.image(_feature_preview(np.asarray(stages[key])), caption=caption, use_container_width=True)
+        if stages.get("luminance_histogram"):
+            st.bar_chart({"Valid-sky pixels": stages["luminance_histogram"]})
+            st.caption("Histogram of contrast-stretched luminance inside the valid sky.")
+
+
 def render_segmentation():
     st.markdown(
-        '<div class="eyebrow">STEP 03 / METHOD COMPARISON</div><h1>Segmentation results</h1>'
-        '<p>All methods use the same uploaded image, crop, and valid-sky mask. Compare the existing structure-aware baseline with thin-cloud, dark-cloud, and fused results.</p>',
+        '<div class="eyebrow">STEP 03 / CLASSIFICATION MAP</div><h1>Cloud type and opacity</h1>'
+        '<p>The map below is the primary output. Binary comparison methods remain underneath for inspection; '
+        'they are not required to read cloud cover or the opacity breakdown.</p>',
         unsafe_allow_html=True,
     )
     result = st.session_state.processed
-    required_methods = {
-        "Structure-aware", "Thin-cloud enhancement",
-        "Dark-cloud enhancement", "Adaptive fusion",
-    }
-    if result is None or not required_methods.issubset(result.get("methods", {})):
-        st.warning("Run the new comparison pipeline from Processing first.")
+    if result is None:
+        st.warning("Run processing on one sky image first.")
         if st.button("Open Processing"):
             st.session_state.active_page = "Processing"
             st.rerun()
         return
 
+    _show_opacity_map(result)
+    if not isinstance(result.get("classification"), dict):
+        return
+
+    required_methods = {
+        "Structure-aware", "Thin-cloud enhancement",
+        "Dark-cloud enhancement", "Adaptive fusion",
+    }
+    methods = result.get("methods", {})
+    if not required_methods.issubset(methods):
+        st.info("The primary map is available. Secondary binary comparisons are unavailable for this result.")
+        return
+
+    st.markdown("### Secondary binary comparison")
     st.caption(
         f"Selected method: {result['selected_method']} · "
         f"ROI: {result['roi'][2]-result['roi'][0]} × {result['roi'][3]-result['roi'][1]} px · "

@@ -1,19 +1,51 @@
 import streamlit as st
 
 def render_overview():
-    st.markdown('<div class="hero"><div class="eyebrow">DIGITAL IMAGE PROCESSING · ANALYSIS WORKSPACE</div><h1>Understand the sky.<br>Measure the clouds.</h1><p>Turn a sky photograph into measurable visual information. Explore classical color, texture, superpixel, and regional cloud evidence through one transparent pipeline.</p></div>', unsafe_allow_html=True)
-    a,b = st.columns([1.55,1])
+    st.markdown(
+        '<div class="hero"><div class="eyebrow">DIGITAL IMAGE PROCESSING · CHAPTERS 1–4 AND 9–10</div>'
+        '<h1>Cloud type &amp; opacity map.</h1>'
+        '<p>One sky photograph is enough. The pipeline labels each valid pixel as clear sky, '
+        'thin/translucent cloud, or thick/opaque cloud, then reports cover and an opacity breakdown.</p></div>',
+        unsafe_allow_html=True,
+    )
+    a, b = st.columns([1.55, 1])
     with a:
-        st.markdown('<div class="panel"><div class="eyebrow">THE OBJECTIVE</div><div class="panel-title">From pixels to cloud coverage</div><p>Cloud Formation Analyzer combines baseline color methods with SLIC regional analysis, thin/dark-cloud evidence, adaptive fusion, and uncertainty visualization.</p><p class="small-muted">Coverage is measured only across valid sky pixels in the selected ROI. This is an experimental image estimate, not a weather forecast or meteorological measurement.</p></div>', unsafe_allow_html=True)
-        if st.button("Start an analysis  →", type="primary"):
+        st.markdown(
+            '<div class="panel"><div class="eyebrow">PRIMARY OUTPUT</div>'
+            '<div class="panel-title">A classification map from a single image</div>'
+            '<p>Clear sky, thin cloud, and thick cloud are decided from the image lattice: '
+            'contrast, spatial and frequency filtering, Otsu and adaptive segmentation, then morphology.</p>'
+            '<p class="small-muted">Clear-sky GHI, DNI, DHI, and solar angles are optional context beside the map. '
+            'They do not drive the classes and are not turned into panel-efficiency estimates.</p></div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("Start from one image  →", type="primary"):
             st.session_state.active_page = "Image Input"
             st.rerun()
     with b:
-        st.markdown('<div class="panel"><div class="eyebrow">PROCESS OVERVIEW</div><div class="panel-title">A simple, inspectable workflow</div><ol><li>Upload a sky photograph</li><li>Define the valid sky ROI</li><li>Configure and run segmentation</li><li>Compare masks and feature evidence</li><li>Analyze coverage or evaluate ground truth</li></ol></div>', unsafe_allow_html=True)
+        st.markdown(
+            '<div class="panel"><div class="eyebrow">PROCESS OVERVIEW</div>'
+            '<div class="panel-title">Single-image workflow</div>'
+            '<ol><li>Upload one sky photograph</li>'
+            '<li>Optionally record solar context</li>'
+            '<li>Prepare intensity, spatial, and frequency features</li>'
+            '<li>Segment and refine the opacity map</li>'
+            '<li>Read cover, class shares, and the overlay</li></ol></div>',
+            unsafe_allow_html=True,
+        )
     st.write("")
-    st.markdown("### Analysis workflow")
+    st.markdown("### Course mapping")
     cols = st.columns(4)
-    steps = [("01","Acquire","Load a JPG, JPEG, or PNG image."),("02","Segment","Compare baseline, regional, thin, and dark methods."),("03","Refine","Inspect morphology and ambiguous evidence."),("04","Measure","Calculate coverage or compare against ground truth.")]
-    for col,(n,title,desc) in zip(cols,steps):
+    steps = [
+        ("01", "Ch. 1–2", "Represent f(x, y), neighborhoods, and pixel arithmetic."),
+        ("02", "Ch. 3–4", "Stretch contrast, smooth, sharpen, and low-pass in the DFT."),
+        ("03", "Ch. 9", "Separate classes with Otsu and adaptive thresholds."),
+        ("04", "Ch. 10", "Open, close, fill holes, and keep connected components."),
+    ]
+    for col, (n, title, desc) in zip(cols, steps):
         with col:
-            st.markdown(f'<div class="metric workflow-card"><div class="eyebrow">{n}</div><div class="panel-title">{title}</div><div class="small-muted">{desc}</div></div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="metric workflow-card"><div class="eyebrow">{n}</div>'
+                f'<div class="panel-title">{title}</div><div class="small-muted">{desc}</div></div>',
+                unsafe_allow_html=True,
+            )

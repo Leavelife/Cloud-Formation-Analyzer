@@ -7,7 +7,7 @@ from pages.processing import render_processing
 from pages.segmentation import render_segmentation
 from pages.analysis import render_analysis
 
-st.set_page_config(page_title="Cloud Formation Analyzer", page_icon="☁️", layout="wide", initial_sidebar_state="collapsed")
+st.set_page_config(page_title="Cloud Type & Opacity Map", page_icon="☁️", layout="wide", initial_sidebar_state="collapsed")
 inject_styles()
 
 if "active_page" not in st.session_state:
@@ -20,6 +20,8 @@ if "processed" not in st.session_state:
     st.session_state.processed = None
 if "roi" not in st.session_state:
     st.session_state.roi = None
+if "supporting_context" not in st.session_state:
+    st.session_state.supporting_context = {}
 if "params" not in st.session_state:
     st.session_state.params = {
         "h_min": 0, "h_max": 180, "s_min": 0, "s_max": 85,
