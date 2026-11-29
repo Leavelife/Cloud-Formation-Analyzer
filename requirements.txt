@@ -1,5 +1,7 @@
 streamlit>=1.36
 opencv-contrib-python-headless>=4.9
 numpy>=1.26
+pandas>=2.0
+pvlib>=0.10.5
 pillow>=10.0
 pytest>=8.0

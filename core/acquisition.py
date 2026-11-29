@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import cv2
 import numpy as np
-from PIL import Image, ImageFile
+from datetime import datetime, timedelta, timezone
+from PIL import ExifTags, Image, ImageFile
 
 
 def rgb_from_bgr(image_bgr: np.ndarray) -> np.ndarray:
@@ -33,3 +34,30 @@ def load_rgb_image(file_obj) -> tuple[np.ndarray, str]:
     if rgb.size == 0 or rgb.shape[0] == 0 or rgb.shape[1] == 0:
         raise ValueError("Uploaded image has no pixels.")
     return rgb, str(getattr(image, "format", "") or "Unknown")
+
+
+def extract_image_capture_timestamp(image: Image.Image) -> datetime | None:
+    """Read an EXIF capture time when present; never substitute filesystem time."""
+    exif = image.getexif()
+    exif_ifd = exif.get_ifd(ExifTags.IFD.Exif) if hasattr(exif, "get_ifd") else {}
+    raw_timestamp = exif_ifd.get(36867) or exif.get(306)
+    if not raw_timestamp:
+        return None
+    try:
+        captured = datetime.strptime(str(raw_timestamp), "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+    raw_offset = exif_ifd.get(36881)
+    if raw_offset:
+        try:
+            offset_text = str(raw_offset)
+            sign = 1 if offset_text[0] == "+" else -1
+            hours, minutes = (int(value) for value in offset_text[1:].split(":"))
+            if hours > 23 or minutes > 59 or offset_text[0] not in ("+", "-"):
+                return None
+            captured = captured.replace(
+                tzinfo=timezone(sign * timedelta(hours=hours, minutes=minutes))
+            )
+        except (IndexError, ValueError):
+            return None
+    return captured

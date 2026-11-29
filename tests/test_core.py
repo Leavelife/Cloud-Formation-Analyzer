@@ -3,7 +3,7 @@ import pytest
 
 from core.acquisition import bgr_from_rgb, rgb_from_bgr
 from core.evaluation import calculate_metrics, make_comparison_map, prepare_ground_truth
-from core.morphology import apply_morphology
+from core.morphology import apply_morphology, majority_vote_masks
 from core.pipeline import process_image
 from core.roi import build_valid_sky_mask, validate_roi
 from core.segmentation import hsv_segmentation, lab_segmentation
@@ -67,6 +67,29 @@ def test_morphology_erosion_iteration_count_is_not_applied_twice():
     assert np.array_equal(once, expected)
 
 
+def test_majority_vote_mask_agrees_with_most_segmentation_methods():
+    masks = {
+        "first": np.array([[255, 255], [0, 0]], dtype=np.uint8),
+        "second": np.array([[255, 0], [255, 0]], dtype=np.uint8),
+        "third": np.array([[0, 255], [255, 0]], dtype=np.uint8),
+    }
+    valid = np.array([[True, True], [True, False]])
+
+    consensus, support = majority_vote_masks(masks, valid_mask=valid)
+
+    assert consensus.tolist() == [[255, 255], [255, 0]]
+    assert np.allclose(support, [[2 / 3, 2 / 3], [2 / 3, 0]])
+
+
+def test_majority_vote_masks_reject_mismatched_dimensions():
+    masks = {
+        "first": np.zeros((2, 2), dtype=np.uint8),
+        "second": np.zeros((3, 2), dtype=np.uint8),
+    }
+    with pytest.raises(ValueError, match="matching dimensions"):
+        majority_vote_masks(masks)
+
+
 def test_coverage_uses_valid_sky_pixels_only():
     image = np.zeros((10, 10, 3), dtype=np.uint8)
     image[:, :] = [40, 100, 180]
@@ -85,6 +108,13 @@ def test_coverage_uses_valid_sky_pixels_only():
     assert result["cloud_pixels"] == 50
     assert result["coverage"] == 50.0
     assert result["clear"] == 50.0
+    source_masks = {
+        name: method["refined"]
+        for name, method in result["methods"].items()
+        if name != "Consensus"
+    }
+    expected, _ = majority_vote_masks(source_masks, result["valid_mask"])
+    assert np.array_equal(result["methods"]["Consensus"]["refined"], expected)
 
 
 def test_empty_roi_validation():

@@ -208,7 +208,7 @@ def test_pipeline_respects_roi_polygon_for_each_method_and_coverage():
     image[8:22, 10:30] = [245, 245, 245]
     valid_polygon = [(10, 10), (30, 10), (30, 20), (10, 20)]
     params = {
-        "method": "Hybrid",
+        "method": "Consensus",
         "morph": "None",
         "kernel": 3,
         "superpixel_count": 25,
@@ -220,13 +220,14 @@ def test_pipeline_respects_roi_polygon_for_each_method_and_coverage():
         polygon_points=valid_polygon,
     )
     assert result["source"].shape == (20, 30, 3)
+    assert result["selected_method"] == "Consensus"
     assert result["sky_pixels"] == int(result["valid_mask"].sum())
     assert result["cloud_pixels"] <= result["sky_pixels"]
     assert np.all(result["mask"][~result["valid_mask"]] == 0)
     assert set(result["methods"]) == {
         "HSV", "LAB", "Otsu", "ARGD", "NSV", "HYTA", "Superpixel",
         "Texture + SLIC", "Structure-aware", "Thin-cloud enhancement",
-        "Dark-cloud enhancement", "Adaptive fusion", "Hybrid",
+        "Dark-cloud enhancement", "Adaptive fusion", "Hybrid", "Consensus",
     }
     assert all(method["mask"].shape == (20, 30) for method in result["methods"].values())
     assert result["methods"]["Structure-aware"]["diagnostics"]["implementation"] == "SLIC"

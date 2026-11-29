@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 from time import perf_counter
 
-from core.morphology import apply_morphology
+from core.morphology import apply_morphology, majority_vote_masks
 from core.roi import build_valid_sky_mask, validate_roi
 from core.features.argd import extract_argd
 from core.features.nsv import extract_nsv
@@ -372,6 +372,35 @@ def process_image(
          "warm_bright_candidate_pixels": int(np.count_nonzero(illumination["warm_bright_candidates"]))},
         ambiguous=ambiguous_mask,
         score=hybrid_score,
+    )
+
+    consensus_start = perf_counter()
+    consensus_sources = {
+        name: method_result["refined"]
+        for name, method_result in method_results.items()
+    }
+    consensus_mask, consensus_support = majority_vote_masks(
+        consensus_sources,
+        valid_mask=valid_mask,
+    )
+    near_tie = (
+        np.abs(consensus_support - 0.5) <= 0.5 / len(consensus_sources)
+    ) & valid_mask
+    add_method(
+        "Consensus",
+        consensus_support,
+        consensus_mask,
+        "strict majority",
+        perf_counter() - consensus_start,
+        {
+            "contributors": list(consensus_sources),
+            "method_count": len(consensus_sources),
+            "voting_rule": "strict majority",
+            "near_tie_pixels": int(np.count_nonzero(near_tie)),
+        },
+        ambiguous=near_tie.astype(np.uint8) * 255,
+        score=consensus_support,
+        apply_refinement=False,
     )
 
     method = str(params.get("method", "Adaptive fusion"))

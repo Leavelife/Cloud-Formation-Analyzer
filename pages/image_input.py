@@ -3,6 +3,7 @@ import streamlit as st
 import numpy as np
 from PIL import Image, ImageDraw
 import hashlib
+from core.acquisition import extract_image_capture_timestamp
 
 def _draw_roi_preview(image_rgb, roi):
     preview = Image.fromarray(image_rgb.copy())
@@ -21,13 +22,16 @@ def render_image_input():
             if st.session_state.get("image_digest") != image_digest:
                 st.session_state.processed = None
                 st.session_state.roi = None
+                st.session_state.pop("integrated_feature_record", None)
                 for key in ("roi_x1", "roi_x2", "roi_y1", "roi_y2", "polygon_points_text"):
                     st.session_state.pop(key, None)
-            image = Image.open(uploaded).convert("RGB")
-            arr = np.array(image)
+            image = Image.open(uploaded)
+            capture_timestamp = extract_image_capture_timestamp(image)
+            arr = np.array(image.convert("RGB"))
             st.session_state.image_rgb = arr
             st.session_state.file_name = uploaded.name
             st.session_state.image_digest = image_digest
+            st.session_state.image_capture_timestamp = capture_timestamp
         except Exception as e:
             st.error(f"Could not read image: {e}")
 
@@ -36,6 +40,11 @@ def render_image_input():
         return
 
     arr = st.session_state.image_rgb
+    capture_timestamp = st.session_state.get("image_capture_timestamp")
+    if capture_timestamp is None:
+        st.caption("No usable EXIF capture timestamp was found. Enter the observation date and time in Cloud-Solar Feature Analysis.")
+    else:
+        st.caption(f"EXIF capture timestamp: {capture_timestamp.isoformat()}")
     h, w = arr.shape[:2]
     if st.session_state.roi is None:
         st.session_state.roi = (0, 0, w, h)

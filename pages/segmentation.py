@@ -61,7 +61,7 @@ def render_segmentation():
     names = [
         "HSV", "LAB", "Otsu", "ARGD", "NSV", "HYTA", "Superpixel",
         "Texture + SLIC", "Structure-aware", "Thin-cloud enhancement",
-        "Dark-cloud enhancement", "Adaptive fusion", "Hybrid",
+        "Dark-cloud enhancement", "Adaptive fusion", "Hybrid", "Consensus",
     ]
     tabs = st.tabs(names)
     for tab, name in zip(tabs, names):
@@ -93,6 +93,8 @@ def render_segmentation():
                 st.caption("Normalized blue/red feature histogram")
             if name == "Hybrid":
                 st.image(method["ambiguous"], caption="Ambiguous-score band (not asserted as cloud)", clamp=True, use_container_width=True)
+            if name == "Consensus":
+                st.image(method["ambiguous"], caption="Near-tie voting regions", clamp=True, use_container_width=True)
             if name in (
                 "Texture + SLIC", "Structure-aware",
                 "Thin-cloud enhancement", "Dark-cloud enhancement", "Adaptive fusion",

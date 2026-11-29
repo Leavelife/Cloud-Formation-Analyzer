@@ -2,8 +2,53 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import cv2
 import numpy as np
+
+
+def majority_vote_masks(
+    masks: Mapping[str, np.ndarray],
+    valid_mask: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return a strict-majority mask and each pixel's cloud-vote fraction."""
+    if not masks:
+        raise ValueError("At least one segmentation mask is required for consensus.")
+
+    shape: tuple[int, int] | None = None
+    valid: np.ndarray | None = None
+    if valid_mask is not None:
+        valid = np.asarray(valid_mask, dtype=bool)
+        if valid.ndim != 2:
+            raise ValueError("Valid-sky mask must be two-dimensional.")
+        shape = valid.shape
+
+    votes: np.ndarray | None = None
+    for name, mask in masks.items():
+        candidate = np.asarray(mask)
+        if candidate.ndim != 2:
+            raise ValueError(f"Segmentation mask '{name}' must be two-dimensional.")
+        if shape is None:
+            shape = candidate.shape
+        elif candidate.shape != shape:
+            raise ValueError("All segmentation masks must have matching dimensions.")
+        if votes is None:
+            votes = np.zeros(shape, dtype=np.uint32)
+        selected = candidate > 0
+        if valid is not None:
+            selected &= valid
+        votes += selected
+
+    if votes is None:
+        raise ValueError("At least one segmentation mask is required for consensus.")
+    method_count = len(masks)
+    support = votes.astype(np.float32) / method_count
+    consensus = np.where(votes > method_count / 2, 255, 0).astype(np.uint8)
+    if valid is not None:
+        support[~valid] = 0.0
+        consensus[~valid] = 0
+    return consensus, support
 
 
 def apply_morphology(

@@ -45,7 +45,7 @@ def render_processing():
             method_names = [
                 "HSV", "LAB", "Otsu", "ARGD", "NSV", "HYTA", "Superpixel",
                 "Texture + SLIC", "Structure-aware", "Thin-cloud enhancement",
-                "Dark-cloud enhancement", "Adaptive fusion", "Hybrid",
+                "Dark-cloud enhancement", "Adaptive fusion", "Hybrid", "Consensus",
             ]
             p["method"] = st.selectbox(
                 "Method used for final analysis",
@@ -150,6 +150,7 @@ def render_processing():
             or previous_result.get("polygon_text") != st.session_state.get("polygon_points_text", "")
         ):
             st.session_state.processed = None
+            st.session_state.pop("integrated_feature_record", None)
         if st.button("Run processing", type="primary", use_container_width=True):
             try:
                 polygon_points = None
@@ -167,6 +168,7 @@ def render_processing():
                     sunlight_region=sunlight_region,
                 )
                 st.session_state.processed["polygon_text"] = polygon_text
+                st.session_state.pop("integrated_feature_record", None)
                 st.success("Processing completed.")
             except Exception as e:
                 st.error(f"Processing failed: {e}")

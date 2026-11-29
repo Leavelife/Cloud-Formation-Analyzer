@@ -6,6 +6,9 @@ from pages.image_input import render_image_input
 from pages.processing import render_processing
 from pages.segmentation import render_segmentation
 from pages.analysis import render_analysis
+from pages.solar_analysis import render_solar_analysis
+from pages.feature_analysis import render_feature_analysis
+from pages.irradiance_estimation import render_irradiance_estimation
 
 st.set_page_config(page_title="Cloud Formation Analyzer", page_icon="☁️", layout="wide", initial_sidebar_state="collapsed")
 inject_styles()
@@ -63,3 +66,9 @@ elif page == "Segmentation":
     render_segmentation()
 elif page == "Analysis":
     render_analysis()
+elif page == "Solar Analysis":
+    render_solar_analysis()
+elif page == "Cloud-Solar Feature Analysis":
+    render_feature_analysis()
+elif page == "Solar Irradiance Estimation":
+    render_irradiance_estimation()
