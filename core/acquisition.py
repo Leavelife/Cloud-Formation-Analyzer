@@ -5,7 +5,7 @@ from __future__ import annotations
 import cv2
 import numpy as np
 from datetime import datetime, timedelta, timezone
-from PIL import ExifTags, Image, ImageFile
+from PIL import ExifTags, Image, ImageFile, ImageOps
 
 
 def rgb_from_bgr(image_bgr: np.ndarray) -> np.ndarray:
@@ -23,17 +23,19 @@ def bgr_from_rgb(image_rgb: np.ndarray) -> np.ndarray:
 
 
 def load_rgb_image(file_obj) -> tuple[np.ndarray, str]:
-    """Load an uploaded image as RGB uint8 with PIL."""
+    """Load an uploaded image as orientation-corrected RGB uint8 with PIL."""
     try:
         ImageFile.LOAD_TRUNCATED_IMAGES = False
         image = Image.open(file_obj)
         image.load()
-        rgb = np.array(image.convert("RGB"), dtype=np.uint8)
+        image_format = str(getattr(image, "format", "") or "Unknown")
+        oriented = ImageOps.exif_transpose(image)
+        rgb = np.array(oriented.convert("RGB"), dtype=np.uint8)
     except Exception as exc:
         raise ValueError(f"Could not read image: {exc}") from exc
     if rgb.size == 0 or rgb.shape[0] == 0 or rgb.shape[1] == 0:
         raise ValueError("Uploaded image has no pixels.")
-    return rgb, str(getattr(image, "format", "") or "Unknown")
+    return rgb, image_format
 
 
 def extract_image_capture_timestamp(image: Image.Image) -> datetime | None:

@@ -1,7 +1,10 @@
+from io import BytesIO
+
 import numpy as np
 import pytest
+from PIL import Image
 
-from core.acquisition import bgr_from_rgb, rgb_from_bgr
+from core.acquisition import bgr_from_rgb, load_rgb_image, rgb_from_bgr
 from core.evaluation import calculate_metrics, make_comparison_map, prepare_ground_truth
 from core.morphology import apply_morphology, majority_vote_masks
 from core.pipeline import process_image
@@ -14,6 +17,30 @@ def test_rgb_bgr_conversion_is_consistent():
     bgr = bgr_from_rgb(rgb)
     assert bgr.tolist()[0][0] == [10, 0, 255]
     assert np.array_equal(rgb_from_bgr(bgr), rgb)
+
+
+def test_jpeg_upload_decodes_to_rgb_and_runs_through_processing():
+    image = np.zeros((24, 32, 3), dtype=np.uint8)
+    image[:, :16] = (45, 105, 185)
+    image[:, 16:] = (238, 238, 238)
+    encoded = BytesIO()
+    exif = Image.Exif()
+    exif[274] = 6
+    Image.fromarray(image).save(encoded, format="JPEG", exif=exif)
+    encoded.seek(0)
+
+    decoded, image_format = load_rgb_image(encoded)
+    assert image_format == "JPEG"
+    assert decoded.shape == (image.shape[1], image.shape[0], 3)
+    assert decoded.dtype == np.uint8
+
+    result = process_image(
+        decoded,
+        {"method": "HSV", "morph": "None", "kernel": 3},
+        sky_roi=(0, 0, decoded.shape[1], decoded.shape[0]),
+    )
+    assert result["source"].shape == decoded.shape
+    assert result["mask"].shape == decoded.shape[:2]
 
 
 def test_validate_roi_clamps_and_rejects_empty():

@@ -1,5 +1,6 @@
 import streamlit as st
 from components.styles import inject_styles
+from components.i18n import t
 from components.navbar import render_navbar
 from pages.overview import render_overview
 from pages.image_input import render_image_input
@@ -15,6 +16,8 @@ inject_styles()
 
 if "active_page" not in st.session_state:
     st.session_state.active_page = "Overview"
+if "language" not in st.session_state:
+    st.session_state.language = "English"
 if "image_rgb" not in st.session_state:
     st.session_state.image_rgb = None
 if "file_name" not in st.session_state:

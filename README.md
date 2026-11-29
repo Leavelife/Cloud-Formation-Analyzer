@@ -20,7 +20,7 @@ streamlit run app.py
 ```
 
 ## Workflow
-1. **Overview:** project and process summary.
+1. **Overview:** project and process summary. Use the language toggle at the top to switch between English and Bahasa Indonesia; the page selector stays in sync with the selected language.
 2. **Image Input:** upload a JPG/JPEG/PNG, set the rectangular ROI, and optionally enter polygon points.
 3. **Processing:** set algorithm thresholds and weights, optionally mark a sunlight-interference rectangle in ROI-local coordinates, then run all methods on the same ROI.
 4. **Segmentation:** compare individual outputs with the all-method consensus, structure-aware baseline, thin-cloud candidates, dark-cloud candidates, adaptive fusion, and ambiguous regions.
@@ -28,6 +28,8 @@ streamlit run app.py
 6. **Solar Analysis:** configure a location and time range to calculate solar position and Ineichen clear-sky GHI, DNI, and DHI; inspect charts and download results as CSV.
 7. **Cloud-Solar Feature Analysis:** select the EXIF capture time or enter the image observation date/time, then integrate the current segmentation descriptors with pvlib at that exact instant and export the observation record as CSV.
 8. **Solar Irradiance Estimation:** view the transparent coverage baseline, or upload paired CFA/pvlib records with measured GHI labels to train and chronologically evaluate a regression model.
+
+The Analysis page also provides a short plain-language summary of the detected cloud and sky percentages. These values describe the selected part of the photograph and are estimates, not an official weather measurement or forecast.
 
 ## Status project saat ini
 
@@ -170,6 +172,8 @@ The **Texture + SLIC** and **Structure-aware** methods extract RGB, HSV, ARGD, N
 
 Here, S and V are normalized to [0,1], with a small positive epsilon for numerical stability. The three texture maps are robustly scaled using valid-ROI percentiles, then combined with threshold-relative color evidence using configurable weights. Each SLIC region is classified from its mean evidence, not from independent pixel decisions. The **Structure-aware** method additionally gives a bounded bonus to near-threshold neighboring regions only when their texture evidence supports continuity; this is intended to retain shadowed portions without treating every connected region as cloud.
 
+Structure-aware and adaptive-fusion processing also suppresses local saturated green/yellow-green vegetation cues, with only a narrow two-pixel margin around them. The exclusion is pixel-based rather than a whole-SLIC-region veto, so nearby neutral-gray cloud evidence is retained. It can still omit unusually green-tinted cloud pixels; the ROI/polygon should be used to exclude visible ground.
+
 The optional warm-bright / user-marked sunlight penalty is applied at region level. It is an experiment control, not a solar detector. The configurable classification threshold is an evidence-score cutoff; scores and ambiguous masks are heuristic and are not calibrated probabilities. Changing texture window size affects the scale of detected variation; increasing the classification threshold or reducing continuity favors fewer selected regions.
 
 The original NSV-local threshold method remains available as **Superpixel**. It uses each region's NSV median/MAD and a conservative candidate ceiling.
@@ -179,7 +183,7 @@ The enhancement stage reuses the pipeline's SLIC labels and existing color/textu
 
 Dark-cloud candidates combine low-saturation/neutral color evidence with local standard deviation, entropy, gradient/edge evidence, and negative local contrast. A region must have texture/edge evidence or be adjacent to an existing baseline cloud region. Thus a uniform dark blue sky region is not selected merely because it is dark, and a neutral dark region without structural or neighboring evidence is rejected.
 
-**Adaptive fusion** preserves the existing structure-aware baseline mask. Enhancement candidates are blended by their configured weights, then added only when their heuristic score clears the fusion threshold. The thin and dark masks are not blindly ORed into the baseline. Enhancement outputs bypass morphological opening so filament candidates are not erased by post-processing; the baseline continues to use the configured refinement operation.
+**Adaptive fusion** preserves the structure-aware baseline and HSV detections, except where the explicit vegetation exclusion above applies. The HSV mask retains image-specific color-threshold detections; additional enhancement candidates are blended by their configured weights. A dark-cloud candidate that passes its own regional dark-cloud threshold can be added independently, avoiding dilution by a weak baseline score. Enhancement outputs bypass morphological opening so filament candidates are not erased by post-processing; the baseline continues to use the configured refinement operation.
 
 These are classical, image-only heuristics. Scores and ambiguous maps are not calibrated probabilities. Texture-free cloud interiors, transparent cirrus that has no measurable local contrast, and a uniformly dark overcast image with no visible boundary may remain indistinguishable from clear sky.
 

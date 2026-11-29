@@ -8,6 +8,31 @@ import cv2
 from core.segmentation.superpixel import create_superpixel_labels
 
 
+def vegetation_exclusion_mask(image_rgb: np.ndarray) -> np.ndarray:
+    """Identify local green/yellow-green vegetation cues without vetoing whole regions."""
+    if image_rgb.ndim != 3 or image_rgb.shape[2] != 3:
+        raise ValueError("Expected RGB image.")
+    local_color = cv2.GaussianBlur(image_rgb, (0, 0), sigmaX=1.5, sigmaY=1.5)
+    hsv = cv2.cvtColor(local_color, cv2.COLOR_RGB2HSV)
+    hue = hsv[:, :, 0]
+    saturation = hsv[:, :, 1]
+    green_dominant = (
+        (local_color[:, :, 1] > local_color[:, :, 0])
+        & (local_color[:, :, 1] >= local_color[:, :, 2])
+    )
+    vegetation = (
+        (hue >= 25)
+        & (hue <= 95)
+        & (saturation >= 30)
+        & green_dominant
+    )
+    margin = cv2.dilate(
+        vegetation.astype(np.uint8),
+        np.ones((5, 5), dtype=np.uint8),
+    )
+    return margin > 0
+
+
 def _cloud_evidence(feature: np.ndarray, threshold: float, higher_is_cloud: bool) -> np.ndarray:
     signed = feature - threshold if higher_is_cloud else threshold - feature
     return 1.0 / (1.0 + np.exp(-np.clip(signed / 0.08, -30.0, 30.0)))
@@ -195,9 +220,13 @@ def classify_superpixels(
     cloud_mask = np.zeros(shape, dtype=np.uint8)
     assigned = (labels >= 0) & valid_mask
     cloud_mask[assigned] = region_cloud[labels[assigned]].astype(np.uint8) * 255
+    vegetation = vegetation_exclusion_mask(image_rgb) & valid_mask
+    cloud_mask[vegetation] = 0
+    score_map[vegetation] = 0.0
     ambiguous = (
         (np.abs(score_map - threshold) <= ambiguity_width) & assigned
     ).astype(np.uint8) * 255
+    ambiguous[vegetation] = 0
     boundaries = np.zeros(shape, dtype=np.uint8)
     boundaries[1:, :] |= (labels[1:, :] != labels[:-1, :]).astype(np.uint8) * 255
     boundaries[:, 1:] |= (labels[:, 1:] != labels[:, :-1]).astype(np.uint8) * 255
@@ -215,6 +244,7 @@ def classify_superpixels(
             "region_count": int(np.count_nonzero(region_valid)),
             "cloud_region_count": int(np.count_nonzero(region_cloud & region_valid)),
             "continuity_promoted_regions": int(np.count_nonzero(promoted)),
+            "vegetation_excluded_pixels": int(np.count_nonzero(vegetation)),
             "mean_region_score": float(np.mean(region_scores[region_valid])),
             "heuristic_score_not_probability": True,
             "weights": weights,
@@ -472,7 +502,7 @@ def adaptive_fusion(
     valid_mask: np.ndarray,
     params: dict,
 ) -> dict:
-    """Preserve the existing mask and score-gate structure-supported additions."""
+    """Preserve baseline positives and add weighted or independently strong dark candidates."""
     shape = baseline_mask.shape
     arrays = (
         baseline_score,
@@ -493,6 +523,9 @@ def adaptive_fusion(
         raise ValueError("Fusion weights must be non-negative and baseline weight in [0, 1].")
     if thin_weight + dark_weight <= 0 or not 0 <= threshold <= 1:
         raise ValueError("At least one enhancement weight must be positive and threshold in [0, 1].")
+    dark_threshold = float(params.get("dark_region_threshold", 0.48))
+    if not 0 <= dark_threshold <= 1:
+        raise ValueError("Dark-region threshold must be in [0, 1].")
 
     thin_candidates = thin_result["candidates"] > 0
     dark_candidates = dark_result["candidates"] > 0
@@ -510,7 +543,18 @@ def adaptive_fusion(
         baseline_weight * baseline_score + (1.0 - baseline_weight) * enhancement_score,
         baseline_score,
     )
-    accepted_additions = has_enhancement & (score >= threshold) & valid_mask
+    weighted_additions = has_enhancement & (score >= threshold) & valid_mask
+    dark_additions = (
+        dark_candidates
+        & (dark_result["score"] >= dark_threshold)
+        & valid_mask
+    )
+    score = np.where(
+        dark_additions,
+        np.maximum(score, dark_result["score"]),
+        score,
+    )
+    accepted_additions = weighted_additions | dark_additions
     final_mask = ((baseline_mask > 0) | accepted_additions).astype(np.uint8) * 255
     final_mask[~valid_mask] = 0
     ambiguity_width = float(params.get("ambiguity_width", 0.12))
@@ -527,6 +571,7 @@ def adaptive_fusion(
             "threshold": threshold,
             "baseline_preserved": True,
             "accepted_enhancement_pixels": int(np.count_nonzero(accepted_additions)),
+            "dark_candidates_added_independently": int(np.count_nonzero(dark_additions)),
             "heuristic_score_not_probability": True,
             "weights": {
                 "baseline": baseline_weight,

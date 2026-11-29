@@ -22,6 +22,7 @@ from core.segmentation.structure_aware import (
     classify_superpixels,
     dark_cloud_segmentation,
     thin_cloud_segmentation,
+    vegetation_exclusion_mask,
 )
 from core.texture import extract_texture
 
@@ -235,6 +236,8 @@ def process_image(
         segmentation_method=str(params.get("segmentation_method", "SLIC")),
     )
     superpixel_label_time = perf_counter() - superpixel_start
+    vegetation_mask = vegetation_exclusion_mask(smooth) & valid_mask
+    enhancement_valid_mask = valid_mask & ~vegetation_mask
     local_method_start = perf_counter()
     local_mask, boundaries, local_info = segment_superpixels(
         smooth,
@@ -297,7 +300,7 @@ def process_image(
         texture,
         superpixel_labels,
         params,
-        valid_mask,
+        enhancement_valid_mask,
     )
     add_method(
         "Thin-cloud enhancement",
@@ -321,7 +324,7 @@ def process_image(
         texture,
         superpixel_labels,
         params,
-        valid_mask,
+        enhancement_valid_mask,
     )
     add_method(
         "Dark-cloud enhancement",
@@ -337,13 +340,30 @@ def process_image(
     )
 
     enhancement_start = perf_counter()
-    fusion_result = adaptive_fusion(
-        baseline_method["refined"],
+    hsv_fusion_mask = (
+        (method_results["HSV"]["refined"] > 0)
+        & valid_mask
+        & ~vegetation_mask
+    )
+    fusion_baseline_mask = np.where(
+        (baseline_method["refined"] > 0) | hsv_fusion_mask,
+        255,
+        0,
+    ).astype(np.uint8)
+    fusion_baseline_score = np.maximum(
         structure_aware["score"],
+        hsv_fusion_mask.astype(np.float32),
+    )
+    fusion_result = adaptive_fusion(
+        fusion_baseline_mask,
+        fusion_baseline_score,
         thin_result,
         dark_result,
         valid_mask,
         params,
+    )
+    fusion_result["diagnostics"]["hsv_supported_pixels"] = int(
+        np.count_nonzero(hsv_fusion_mask)
     )
     add_method(
         "Adaptive fusion",

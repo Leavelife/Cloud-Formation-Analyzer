@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 import pytest
 
@@ -203,6 +204,30 @@ def test_adaptive_fusion_preserves_baseline_and_score_gates_new_candidates():
     assert result["diagnostics"]["accepted_enhancement_pixels"] == 2
 
 
+def test_adaptive_fusion_keeps_qualified_dark_candidate_below_fusion_threshold():
+    baseline = np.zeros((1, 1), dtype=np.uint8)
+    dark = {
+        "candidates": np.full((1, 1), 255, dtype=np.uint8),
+        "score": np.full((1, 1), 0.49, dtype=np.float32),
+    }
+    empty = {
+        "candidates": np.zeros((1, 1), dtype=np.uint8),
+        "score": np.zeros((1, 1), dtype=np.float32),
+    }
+    result = adaptive_fusion(
+        baseline,
+        np.full((1, 1), 0.20, dtype=np.float32),
+        empty,
+        dark,
+        np.ones((1, 1), dtype=bool),
+        {"fusion_threshold": 0.52, "dark_region_threshold": 0.48},
+    )
+    assert result["score"][0, 0] == pytest.approx(0.49)
+    assert result["mask"][0, 0] == 255
+    assert result["ambiguous"][0, 0] == 255
+    assert result["diagnostics"]["dark_candidates_added_independently"] == 1
+
+
 def test_pipeline_respects_roi_polygon_for_each_method_and_coverage():
     image = np.full((30, 40, 3), [30, 90, 180], dtype=np.uint8)
     image[8:22, 10:30] = [245, 245, 245]
@@ -376,6 +401,85 @@ def test_adaptive_fusion_adds_supported_thin_pixels_without_copying_every_candid
     fused_pixels = np.count_nonzero(result["methods"]["Adaptive fusion"]["refined"])
     assert baseline_pixels == 0
     assert 0 < fused_pixels < thin_pixels
+
+
+def test_adaptive_fusion_excludes_textured_green_ground_without_losing_cloud():
+    rng = np.random.default_rng(42)
+    grass_hsv = np.empty((32, 128, 3), dtype=np.uint8)
+    grass_hsv[:, :, 0] = 45
+    grass_hsv[:, :, 1] = 63
+    grass_hsv[:, :, 2] = 89
+    grass = cv2.cvtColor(grass_hsv, cv2.COLOR_HSV2RGB)
+    grass = np.clip(
+        grass.astype(np.int16) + rng.integers(-25, 26, grass.shape),
+        0,
+        255,
+    ).astype(np.uint8)
+    image = np.full((96, 128, 3), [80, 145, 210], dtype=np.uint8)
+    image[64:, :] = grass
+    image[24:64, 32:96] = [110, 115, 120]
+
+    result = process_image(
+        image,
+        {
+            "method": "Adaptive fusion",
+            "morph": "None",
+            "kernel": 1,
+            "superpixel_count": 48,
+        },
+    )
+    methods = result["methods"]
+    assert np.count_nonzero(methods["HSV"]["refined"][64:, :]) == 0
+    assert np.count_nonzero(methods["HSV"]["refined"][24:64, 32:96]) == 0
+    for method_name in (
+        "Structure-aware",
+        "Thin-cloud enhancement",
+        "Dark-cloud enhancement",
+        "Adaptive fusion",
+    ):
+        assert np.count_nonzero(methods[method_name]["refined"][64:, :]) == 0
+    assert np.mean(methods["Adaptive fusion"]["refined"][24:64, 32:96] > 0) > 0.9
+    assert methods["Structure-aware"]["diagnostics"]["vegetation_excluded_pixels"] > 0
+
+
+def test_adaptive_fusion_retains_hsv_and_dark_gray_cloud_evidence():
+    rng = np.random.default_rng(42)
+    sky = np.array([80, 145, 210], dtype=np.float32)
+    image = np.tile(sky, (96, 128, 1))
+    cloud = np.full((56, 88, 3), 50.0, dtype=np.float32)
+    cloud = np.clip(cloud + rng.normal(0, 5, cloud.shape), 0, 255)
+    y, x = np.mgrid[:56, :88]
+    distance_to_edge = np.minimum.reduce([x + 1, y + 1, 88 - x, 56 - y])
+    opacity = np.clip(distance_to_edge / 8.0, 0.0, 1.0)
+    image[20:76, 20:108] = (
+        sky[None, None, :] * (1.0 - opacity[:, :, None])
+        + cloud * opacity[:, :, None]
+    )
+    image[80:, :] = [65, 90, 60]
+    image = np.clip(image, 0, 255).astype(np.uint8)
+
+    result = process_image(
+        image,
+        {
+            "method": "Adaptive fusion",
+            "morph": "None",
+            "kernel": 1,
+            "superpixel_count": 48,
+            "v_min": 25,
+            "s_max": 85,
+        },
+    )
+    cloud_roi = np.s_[25:71, 25:103]
+    ground_roi = np.s_[80:, :]
+    hsv_recall = np.mean(result["methods"]["HSV"]["refined"][cloud_roi] > 0)
+    fusion_recall = np.mean(result["mask"][cloud_roi] > 0)
+    dark_candidates = result["methods"]["Dark-cloud enhancement"]["mask"][cloud_roi] > 0
+
+    assert hsv_recall > 0.9
+    assert np.count_nonzero(dark_candidates) > 0
+    assert fusion_recall >= hsv_recall
+    assert np.count_nonzero(result["methods"]["HSV"]["refined"][ground_roi]) > 0
+    assert np.count_nonzero(result["mask"][ground_roi]) == 0
 
 
 def test_evaluation_excludes_invalid_pixels_from_confusion_counts():
